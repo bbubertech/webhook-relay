@@ -4,6 +4,9 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  DATABASE_URL: z.string().url().default('postgres://relay:relay@localhost:5432/relay'),
+  SIGNATURE_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
+  BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(1_048_576),
 })
 
 export type Config = z.infer<typeof schema>

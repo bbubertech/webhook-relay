@@ -14,6 +14,7 @@ Work in progress. The roadmap below tracks what is done.
 ## Stack
 
 - Node.js 22, TypeScript (strict), Fastify 5, Zod
+- PostgreSQL through Drizzle ORM; tests run against PGlite, an in-memory Postgres
 - Vitest, ESLint and Prettier on GitHub Actions
 
 ## Running locally
@@ -24,10 +25,29 @@ npm install
 npm run dev
 ```
 
+## Receiving a webhook
+
+```
+POST /ingest/{source}
+X-Webhook-Id:        evt_01J...           (or "id" in the body)
+X-Webhook-Event:     invoice.paid         (or "event" in the body)
+X-Webhook-Timestamp: 1760000000
+X-Webhook-Signature: sha256=<hex HMAC of "{timestamp}.{raw body}">
+```
+
+| Answer | Meaning                                                 |
+| ------ | ------------------------------------------------------- |
+| `202`  | New event, stored                                       |
+| `200`  | Already received this id from this source; nothing done |
+| `401`  | Signature missing, wrong, or older than five minutes    |
+| `404`  | No source with that slug                                |
+
+The signature is checked against the body exactly as it arrived, before any JSON parsing.
+
 ## Roadmap
 
 - [x] Project setup, config, health check, CI
-- [ ] Signature check and idempotent ingest
+- [x] Signature check and idempotent ingest
 - [ ] Destinations, fan-out and delivery retries on a queue
 - [ ] Admin API
 - [ ] Status page
