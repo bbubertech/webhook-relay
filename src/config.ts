@@ -7,6 +7,10 @@ const schema = z.object({
   DATABASE_URL: z.string().url().default('postgres://relay:relay@localhost:5432/relay'),
   SIGNATURE_TOLERANCE_SECONDS: z.coerce.number().int().positive().default(300),
   BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(1_048_576),
+  REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  DELIVERY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(30).default(8),
+  DELIVERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
 })
 
 export type Config = z.infer<typeof schema>

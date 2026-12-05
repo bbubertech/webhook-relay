@@ -15,6 +15,7 @@ Work in progress. The roadmap below tracks what is done.
 
 - Node.js 22, TypeScript (strict), Fastify 5, Zod
 - PostgreSQL through Drizzle ORM; tests run against PGlite, an in-memory Postgres
+- BullMQ on Redis for delivery jobs
 - Vitest, ESLint and Prettier on GitHub Actions
 
 ## Running locally
@@ -44,11 +45,32 @@ X-Webhook-Signature: sha256=<hex HMAC of "{timestamp}.{raw body}">
 
 The signature is checked against the body exactly as it arrived, before any JSON parsing.
 
+## Forwarding
+
+Every stored event becomes one delivery per destination that wants it (all events, or a
+list of event types). A separate worker process sends them:
+
+- The payload is re-signed with the destination's own secret, in the same format.
+- 2xx is success. 5xx, 408, 409, 425, 429 and network errors are retried with
+  exponential backoff and full jitter, up to 8 attempts by default; `Retry-After` is
+  respected. Any other 4xx stops at once, since waiting will not change the answer.
+- Deliveries that run out of attempts are marked `dead` with the last error kept.
+
+Postgres holds the state of every delivery; Redis only wakes the workers. Before
+sending, a worker claims the row with a short lease, so a duplicate job or a second
+worker cannot send the same delivery twice, and a crash mid-request only delays it.
+A sweep every minute re-queues anything that is due but has no job.
+
+```bash
+npm run dev          # HTTP API
+npm run dev:worker   # delivery worker
+```
+
 ## Roadmap
 
 - [x] Project setup, config, health check, CI
 - [x] Signature check and idempotent ingest
-- [ ] Destinations, fan-out and delivery retries on a queue
+- [x] Destinations, fan-out and delivery retries on a queue
 - [ ] Admin API
 - [ ] Status page
 - [ ] Docker and documentation
