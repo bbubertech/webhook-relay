@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
+import { MemoryDeliveryQueue } from '../src/delivery/queue.js'
 import { testConfig, testDb } from './support/db.js'
 
 describe('GET /health', () => {
@@ -10,7 +11,7 @@ describe('GET /health', () => {
   afterAll(() => ctx.close())
 
   it('answers ok', async () => {
-    const app = buildApp({ config: testConfig, db: ctx.db })
+    const app = buildApp({ config: testConfig, db: ctx.db, queue: new MemoryDeliveryQueue() })
 
     const res = await app.inject({ method: 'GET', url: '/health' })
 

@@ -66,11 +66,31 @@ npm run dev          # HTTP API
 npm run dev:worker   # delivery worker
 ```
 
+## Admin API
+
+Everything under `/api` needs `Authorization: Bearer $ADMIN_TOKEN`.
+
+| Method        | Path                             |                                           |
+| ------------- | -------------------------------- | ----------------------------------------- |
+| GET, POST     | `/api/sources`                   | Secrets are returned once, on create      |
+| POST          | `/api/sources/:id/rotate-secret` |                                           |
+| DELETE        | `/api/sources/:id`               |                                           |
+| GET, POST     | `/api/destinations`              | `?source=` to filter                      |
+| PATCH, DELETE | `/api/destinations/:id`          | Pause with `{"active": false}`            |
+| GET           | `/api/events`                    | Newest first, `?before=` cursor, `?type=` |
+| GET           | `/api/events/:id`                | With its deliveries                       |
+| GET           | `/api/deliveries`                | `?status=dead` for the ones that gave up  |
+| POST          | `/api/deliveries/:id/retry`      | Starts over with a fresh attempt budget   |
+
+Destination URLs must be https and may not name localhost, private ranges or cloud
+metadata addresses. This is checked on the hostname as written; for full SSRF
+protection, also limit the worker's outbound network.
+
 ## Roadmap
 
 - [x] Project setup, config, health check, CI
 - [x] Signature check and idempotent ingest
 - [x] Destinations, fan-out and delivery retries on a queue
-- [ ] Admin API
+- [x] Admin API
 - [ ] Status page
 - [ ] Docker and documentation

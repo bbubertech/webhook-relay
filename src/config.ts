@@ -10,6 +10,12 @@ const schema = z.object({
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
   DELIVERY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(30).default(8),
   DELIVERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+  // Only the API server needs it; the worker runs without one.
+  ADMIN_TOKEN: z.string().min(32, 'must be at least 32 characters').optional(),
+  ALLOW_HTTP_DESTINATIONS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
 })
 

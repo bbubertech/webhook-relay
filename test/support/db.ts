@@ -15,4 +15,6 @@ export const testConfig = {
   LOG_LEVEL: 'silent',
   SIGNATURE_TOLERANCE_SECONDS: 300,
   BODY_LIMIT_BYTES: 1_048_576,
+  ADMIN_TOKEN: 'test-admin-token-that-is-long-enough',
+  ALLOW_HTTP_DESTINATIONS: false,
 } as const

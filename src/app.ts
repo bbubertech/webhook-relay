@@ -1,15 +1,25 @@
 import Fastify, { type FastifyInstance } from 'fastify'
+import { adminRoutes } from './admin/routes.js'
 import type { Config } from './config.js'
 import type { Db } from './db/index.js'
+import { fanOut } from './delivery/fanout.js'
+import type { DeliveryQueue } from './delivery/queue.js'
 import { ingestRoutes } from './routes/ingest.js'
 
 export interface AppOptions {
-  config: Pick<Config, 'LOG_LEVEL' | 'SIGNATURE_TOLERANCE_SECONDS' | 'BODY_LIMIT_BYTES'>
+  config: Pick<
+    Config,
+    | 'LOG_LEVEL'
+    | 'SIGNATURE_TOLERANCE_SECONDS'
+    | 'BODY_LIMIT_BYTES'
+    | 'ADMIN_TOKEN'
+    | 'ALLOW_HTTP_DESTINATIONS'
+  >
   db: Db
-  onEvent?: (eventId: string) => Promise<void>
+  queue: DeliveryQueue
 }
 
-export function buildApp({ config, db, onEvent }: AppOptions): FastifyInstance {
+export function buildApp({ config, db, queue }: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: config.LOG_LEVEL === 'silent' ? false : { level: config.LOG_LEVEL },
     bodyLimit: config.BODY_LIMIT_BYTES,
@@ -17,7 +27,25 @@ export function buildApp({ config, db, onEvent }: AppOptions): FastifyInstance {
 
   app.get('/health', async () => ({ status: 'ok' }))
 
-  app.register(ingestRoutes, { db, toleranceSeconds: config.SIGNATURE_TOLERANCE_SECONDS, onEvent })
+  app.register(ingestRoutes, {
+    db,
+    toleranceSeconds: config.SIGNATURE_TOLERANCE_SECONDS,
+    onEvent: async (eventId) => {
+      await fanOut(db, queue, eventId)
+    },
+  })
+
+  if (config.ADMIN_TOKEN) {
+    app.register(adminRoutes, {
+      prefix: '/api',
+      db,
+      queue,
+      token: config.ADMIN_TOKEN,
+      allowHttpDestinations: config.ALLOW_HTTP_DESTINATIONS,
+    })
+  } else {
+    app.log.warn('ADMIN_TOKEN is not set, so the admin API is disabled')
+  }
 
   return app
 }

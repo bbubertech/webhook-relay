@@ -1,19 +1,21 @@
 import type { FastifyInstance } from 'fastify'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { events } from '../src/db/schema.js'
+import { MemoryDeliveryQueue } from '../src/delivery/queue.js'
 import { testConfig, testDb } from './support/db.js'
-import { createSource, signedHeaders } from './support/sources.js'
+import { createDestination, createSource, signedHeaders } from './support/sources.js'
 
 describe('POST /ingest/:source', () => {
   let ctx: Awaited<ReturnType<typeof testDb>>
   let app: FastifyInstance
-  const onEvent = vi.fn(async (_id: string) => {})
+  const queue = new MemoryDeliveryQueue()
 
   beforeAll(async () => {
     ctx = await testDb()
-    await createSource(ctx.db)
-    app = buildApp({ config: testConfig, db: ctx.db, onEvent })
+    const source = await createSource(ctx.db)
+    await createDestination(ctx.db, source.id)
+    app = buildApp({ config: testConfig, db: ctx.db, queue })
   })
   afterAll(async () => {
     await app.close()
@@ -21,12 +23,12 @@ describe('POST /ingest/:source', () => {
   })
   beforeEach(async () => {
     await ctx.db.delete(events)
-    onEvent.mockClear()
+    queue.jobs.length = 0
   })
 
   const body = JSON.stringify({ id: 'evt_1', event: 'invoice.paid', data: { amount: 4900 } })
 
-  it('stores a correctly signed webhook and announces it once', async () => {
+  it('stores a correctly signed webhook and queues its delivery', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/ingest/billing',
@@ -40,7 +42,7 @@ describe('POST /ingest/:source', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ externalId: 'evt_1', type: 'invoice.paid' })
     expect(rows[0]!.headers).not.toHaveProperty('x-webhook-signature')
-    expect(onEvent).toHaveBeenCalledExactlyOnceWith(rows[0]!.id)
+    expect(queue.jobs).toHaveLength(1)
   })
 
   it('treats a retry of the same webhook as a duplicate', async () => {
@@ -58,7 +60,7 @@ describe('POST /ingest/:source', () => {
     expect(second.statusCode).toBe(200)
     expect(second.json()).toEqual({ id: first.json().id, duplicate: true })
     expect(await ctx.db.select().from(events)).toHaveLength(1)
-    expect(onEvent).toHaveBeenCalledTimes(1)
+    expect(queue.jobs).toHaveLength(1)
   })
 
   it('verifies against the raw body, not re-serialised JSON', async () => {
