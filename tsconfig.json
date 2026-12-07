@@ -14,5 +14,5 @@
     "outDir": "dist",
     "rootDir": "."
   },
-  "include": ["src", "test", "vitest.config.ts", "eslint.config.js", "drizzle.config.ts"]
+  "include": ["src", "test", "scripts", "vitest.config.ts", "eslint.config.js", "drizzle.config.ts"]
 }

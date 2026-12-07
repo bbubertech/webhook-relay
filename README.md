@@ -86,11 +86,23 @@ Destination URLs must be https and may not name localhost, private ranges or clo
 metadata addresses. This is checked on the hostname as written; for full SSRF
 protection, also limit the worker's outbound network.
 
+## Status page
+
+`GET /status` is a plain HTML page for people on call. It opens in a browser with
+HTTP Basic auth: any user name, the admin token as the password.
+
+![Status page with five destinations and a list of failed deliveries](docs/status.png)
+
+Each destination gets a strip of 24 hourly cells. A cell takes the colour of the worst
+thing that happened in that hour, so one delivery that gave up is never hidden by a
+thousand that went through. The screenshot is rendered from made-up traffic by
+`npx tsx scripts/demo-status.ts`.
+
 ## Roadmap
 
 - [x] Project setup, config, health check, CI
 - [x] Signature check and idempotent ingest
 - [x] Destinations, fan-out and delivery retries on a queue
 - [x] Admin API
-- [ ] Status page
+- [x] Status page
 - [ ] Docker and documentation

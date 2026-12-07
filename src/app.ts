@@ -5,6 +5,7 @@ import type { Db } from './db/index.js'
 import { fanOut } from './delivery/fanout.js'
 import type { DeliveryQueue } from './delivery/queue.js'
 import { ingestRoutes } from './routes/ingest.js'
+import { statusRoutes } from './status/routes.js'
 
 export interface AppOptions {
   config: Pick<
@@ -43,8 +44,9 @@ export function buildApp({ config, db, queue }: AppOptions): FastifyInstance {
       token: config.ADMIN_TOKEN,
       allowHttpDestinations: config.ALLOW_HTTP_DESTINATIONS,
     })
+    app.register(statusRoutes, { db, token: config.ADMIN_TOKEN })
   } else {
-    app.log.warn('ADMIN_TOKEN is not set, so the admin API is disabled')
+    app.log.warn('ADMIN_TOKEN is not set, so the admin API and status page are disabled')
   }
 
   return app
