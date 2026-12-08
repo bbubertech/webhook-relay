@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Receives signed webhooks, verifies them and fans them out to destinations with retries.",
   "license": "MIT",
-  "author": "Barbaros Büber",
+  "author": "Barbaros B\u00fcber",
   "engines": {
     "node": ">=22"
   },
@@ -20,7 +20,10 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "worker": "node dist/worker.js",
-    "dev:worker": "tsx watch src/worker.ts"
+    "dev:worker": "tsx watch src/worker.ts",
+    "migrate": "node dist/migrate.js",
+    "dev:migrate": "tsx src/migrate.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
     "bullmq": "^6.7.10",

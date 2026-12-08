@@ -9,7 +9,21 @@ It is built to receive events from
 [laravel-saas-api](https://github.com/bbubertech/laravel-saas-api), which signs its
 webhooks with HMAC-SHA256, but any sender that signs the same way works.
 
-Work in progress. The roadmap below tracks what is done.
+```mermaid
+flowchart LR
+    S[Sender] -- "signed POST" --> A[API]
+    A -- "event, once" --> P[(Postgres)]
+    A -- "delivery ids" --> R[(Redis)]
+    R --> W1[Worker]
+    R --> W2[Worker]
+    W1 -- "claim, then record outcome" --> P
+    W2 --> P
+    W1 -- "re-signed POST" --> D1[Destination]
+    W2 --> D2[Destination]
+```
+
+The API only verifies and stores, so it answers the sender in milliseconds even when
+every destination is down. Workers do the slow part and can be scaled on their own.
 
 ## Stack
 
@@ -17,14 +31,37 @@ Work in progress. The roadmap below tracks what is done.
 - PostgreSQL through Drizzle ORM; tests run against PGlite, an in-memory Postgres
 - BullMQ on Redis for delivery jobs
 - Vitest, ESLint and Prettier on GitHub Actions
+- Docker image shared by the API, the worker and migrations
 
-## Running locally
+## Running it
+
+With Docker:
 
 ```bash
 cp .env.example .env
-npm install
-npm run dev
+export ADMIN_TOKEN=$(openssl rand -base64 36)
+echo "ADMIN_TOKEN=$ADMIN_TOKEN" >> .env
+docker compose up --build
 ```
+
+This starts Postgres, Redis, a one-off migration, the API on port 3000 and two
+workers. Without Docker, point `DATABASE_URL` and `REDIS_URL` at your own services and
+run `npm run dev:migrate`, `npm run dev` and `npm run dev:worker`.
+
+Then create a source and a destination:
+
+```bash
+curl -s localhost:3000/api/sources -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'content-type: application/json' -d '{"slug":"billing","name":"Billing API"}'
+# { "id": "...", "secret": "whsec_..." }   <- give this secret to the sender
+
+curl -s localhost:3000/api/destinations -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"sourceId":"...","name":"CRM","url":"https://crm.example.com/hooks","eventTypes":["invoice.paid"]}'
+```
+
+In laravel-saas-api, register `https://<relay>/ingest/billing` as a webhook endpoint
+with that secret. Nothing else changes on the sender's side.
 
 ## Receiving a webhook
 
@@ -98,11 +135,46 @@ thing that happened in that hour, so one delivery that gave up is never hidden b
 thousand that went through. The screenshot is rendered from made-up traffic by
 `npx tsx scripts/demo-status.ts`.
 
-## Roadmap
+## Configuration
 
-- [x] Project setup, config, health check, CI
-- [x] Signature check and idempotent ingest
-- [x] Destinations, fan-out and delivery retries on a queue
-- [x] Admin API
-- [x] Status page
-- [ ] Docker and documentation
+All settings come from the environment and are checked at start-up; see
+[.env.example](.env.example).
+
+| Variable                      | Default                  |                                                                          |
+| ----------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| `DATABASE_URL`                | local Postgres           |                                                                          |
+| `REDIS_URL`                   | `redis://localhost:6379` |                                                                          |
+| `ADMIN_TOKEN`                 | none                     | At least 32 characters. Without it the admin API and status page are off |
+| `SIGNATURE_TOLERANCE_SECONDS` | `300`                    | How old a signed timestamp may be                                        |
+| `DELIVERY_MAX_ATTEMPTS`       | `8`                      | Per delivery, before it is marked dead                                   |
+| `DELIVERY_TIMEOUT_MS`         | `10000`                  | Per request to a destination                                             |
+| `WORKER_CONCURRENCY`          | `10`                     | Requests in flight per worker process                                    |
+| `ALLOW_HTTP_DESTINATIONS`     | `false`                  | For local testing only                                                   |
+
+## Tests
+
+```bash
+npm test          # unit and HTTP tests on PGlite, no services needed
+npm run test:e2e  # the full path on real Postgres and Redis
+```
+
+The end-to-end test sends a signed webhook to the API, lets a BullMQ worker forward it
+to a local receiver that fails once, and checks that the second attempt arrives with a
+valid signature. CI runs it against service containers, and also builds the Docker
+image.
+
+## Decisions
+
+- **Postgres is the source of truth, Redis is not.** Losing Redis delays deliveries
+  by up to a minute; it never loses them.
+- **At-least-once, never twice at the same time.** A receiver can still see the same
+  event again after a timeout it did not answer in time, so it should de-duplicate on
+  `X-Webhook-Id`, which stays the sender's original id through every hop.
+- **Raw-body signatures.** JSON is parsed only after the signature passes, from the
+  exact bytes that were signed.
+- **Secrets are per hop.** Destinations never see the sender's secret, and rotating
+  one does not touch the others.
+
+## License
+
+MIT

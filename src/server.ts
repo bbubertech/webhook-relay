@@ -1,10 +1,9 @@
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
-import { connect, runMigrations } from './db/index.js'
+import { connect } from './db/index.js'
 import { BullDeliveryQueue } from './delivery/queue.js'
 
 const config = loadConfig()
-await runMigrations(config.DATABASE_URL)
 const { db, close } = connect(config.DATABASE_URL)
 const queue = new BullDeliveryQueue({ url: config.REDIS_URL, maxRetriesPerRequest: null })
 const app = buildApp({ config, db, queue })
