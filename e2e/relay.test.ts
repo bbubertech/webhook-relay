@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import { connect, runMigrations, type Db } from '../src/db/index.js'
-import { deliveries, sources } from '../src/db/schema.js'
+import { deliveries, destinations, sources } from '../src/db/schema.js'
 import { deliver } from '../src/delivery/deliver.js'
 import { BullDeliveryQueue, startBullWorker } from '../src/delivery/queue.js'
 import { sign, verify } from '../src/signature.js'
@@ -99,14 +99,18 @@ describe('relay end to end', () => {
         payload: { slug: 'billing', name: 'Billing' },
       })
     ).json()
-    const destination = (
-      await app.inject({
-        method: 'POST',
-        url: '/api/destinations',
-        headers: auth,
-        payload: { sourceId: source.id, name: 'receiver', url: receiverUrl },
+    // The receiver listens on 127.0.0.1, which the admin API rightly refuses as a
+    // destination, so this one row is written straight to the database.
+    const [destination] = await db
+      .insert(destinations)
+      .values({
+        sourceId: source.id,
+        name: 'receiver',
+        url: receiverUrl,
+        secret: 'dest_e2e_secret',
       })
-    ).json()
+      .returning()
+    if (!destination) throw new Error('destination was not created')
 
     statuses = [503]
     const body = JSON.stringify({ id: 'evt_e2e', event: 'invoice.paid', data: { amount: 4900 } })
