@@ -148,6 +148,11 @@ describe('relay end to end', () => {
         timestamp: last.headers['x-webhook-timestamp'] as string,
       }),
     ).toEqual({ ok: true })
-    expect(JSON.parse(last.body)).toMatchObject({ id: 'evt_e2e', data: { amount: 4900 } })
+    // The relay wraps the original payload: { id, event, received_at, data: <payload> }.
+    expect(JSON.parse(last.body)).toMatchObject({
+      id: 'evt_e2e',
+      event: 'invoice.paid',
+      data: { data: { amount: 4900 } },
+    })
   })
 })

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
-import { deliveries, sources } from '../src/db/schema.js'
+import { deliveries, events, sources } from '../src/db/schema.js'
 import { deliver } from '../src/delivery/deliver.js'
 import { fanOut } from '../src/delivery/fanout.js'
 import { MemoryDeliveryQueue } from '../src/delivery/queue.js'
@@ -169,6 +169,44 @@ describe('events', () => {
       'evt_1',
     ])
     expect(second.json().next).toBeNull()
+  })
+
+  it('never skips events that arrived in the same instant', async () => {
+    const source = await createSource(ctx.db)
+    const at = new Date('2026-03-01T10:00:00.000Z')
+    await ctx.db.insert(events).values(
+      [1, 2, 3, 4, 5].map((i) => ({
+        sourceId: source.id,
+        externalId: `same_${i}`,
+        type: 't',
+        payload: {},
+        receivedAt: at,
+      })),
+    )
+
+    const seen: string[] = []
+    let next: string | null = null
+    do {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/events?limit=2${next ? `&before=${next}` : ''}`,
+        headers: auth,
+      })
+      const body = res.json() as { data: { externalId: string }[]; next: string | null }
+      seen.push(...body.data.map((e) => e.externalId))
+      next = body.next
+    } while (next)
+
+    expect(seen.sort()).toEqual(['same_1', 'same_2', 'same_3', 'same_4', 'same_5'])
+  })
+
+  it('refuses a cursor it did not make', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/events?before=nonsense',
+      headers: auth,
+    })
+    expect(res.statusCode).toBe(422)
   })
 
   it('shows an event with its deliveries', async () => {

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { and, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import type { Db } from '../db/index.js'
@@ -182,7 +182,7 @@ export const adminRoutes: FastifyPluginAsync<AdminOptions> = async (
       z.object({
         source: z.string().uuid().optional(),
         type: z.string().max(200).optional(),
-        before: z.string().datetime({ offset: true }).optional(),
+        before: z.string().max(200).optional(),
         limit: z.coerce.number().int().min(1).max(200).default(50),
       }),
       req.query,
@@ -192,7 +192,20 @@ export const adminRoutes: FastifyPluginAsync<AdminOptions> = async (
     const where: SQL[] = []
     if (query.source) where.push(eq(events.sourceId, query.source))
     if (query.type) where.push(eq(events.type, query.type))
-    if (query.before) where.push(lt(events.receivedAt, new Date(query.before)))
+    if (query.before) {
+      const cursor = decodeCursor(query.before)
+      if (!cursor) {
+        return reply.code(422).send({
+          error: 'validation_failed',
+          issues: [{ path: 'before', message: 'Use the "next" value from the previous page' }],
+        })
+      }
+      // Row comparison on (received_at, id) matches the sort order exactly, so events
+      // that share a timestamp are neither skipped nor repeated between pages.
+      where.push(
+        sql`(${events.receivedAt}, ${events.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`,
+      )
+    }
 
     const rows = await db
       .select({
@@ -201,6 +214,8 @@ export const adminRoutes: FastifyPluginAsync<AdminOptions> = async (
         externalId: events.externalId,
         type: events.type,
         receivedAt: events.receivedAt,
+        // Full microsecond precision; a JavaScript Date would round it to milliseconds.
+        exactAt: sql<string>`to_char(${events.receivedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       })
       .from(events)
       .where(and(...where))
@@ -210,8 +225,8 @@ export const adminRoutes: FastifyPluginAsync<AdminOptions> = async (
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
     return {
-      data: page,
-      next: rows.length > query.limit && last ? last.receivedAt.toISOString() : null,
+      data: page.map(({ exactAt: _exactAt, ...event }) => event),
+      next: rows.length > query.limit && last ? encodeCursor(last.exactAt, last.id) : null,
     }
   })
 
@@ -287,4 +302,16 @@ const deliveryFields = {
   lastError: deliveries.lastError,
   deliveredAt: deliveries.deliveredAt,
   updatedAt: deliveries.updatedAt,
+}
+
+/** An opaque "next page" value: the last row's exact timestamp and id. */
+function encodeCursor(at: string, id: string): string {
+  return Buffer.from(`${at}|${id}`).toString('base64url')
+}
+
+function decodeCursor(value: string): { at: string; id: string } | undefined {
+  const [at, id] = Buffer.from(value, 'base64url').toString().split('|')
+  const valid =
+    at && id && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(at) && z.string().uuid().safeParse(id).success
+  return valid ? { at, id } : undefined
 }
