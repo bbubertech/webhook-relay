@@ -150,7 +150,17 @@ describe('destinations', () => {
 describe('events', () => {
   it('pages newest first with a cursor', async () => {
     const source = await createSource(ctx.db)
-    for (let i = 1; i <= 5; i++) await createEvent(ctx.db, source.id, `evt_${i}`)
+    // Explicit, distinct times: back-to-back inserts can share a clock tick, and then
+    // the order between them is decided by their random ids.
+    await ctx.db.insert(events).values(
+      [1, 2, 3, 4, 5].map((i) => ({
+        sourceId: source.id,
+        externalId: `evt_${i}`,
+        type: 'invoice.paid',
+        payload: {},
+        receivedAt: new Date(Date.UTC(2026, 2, 1, 10, 0, i)),
+      })),
+    )
 
     const first = await app.inject({ method: 'GET', url: '/api/events?limit=3', headers: auth })
     const second = await app.inject({
