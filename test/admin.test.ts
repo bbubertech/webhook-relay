@@ -273,3 +273,32 @@ describe('retrying a delivery', () => {
     expect(res.json()).toHaveLength(1)
   })
 })
+
+describe('stats', () => {
+  it('returns the status page numbers as JSON with traffic per source', async () => {
+    const source = await createSource(ctx.db, 'billing')
+    await createSource(ctx.db, 'quiet')
+    await createDestination(ctx.db, source.id, { name: 'crm' })
+    await fanOut(ctx.db, queue, (await createEvent(ctx.db, source.id, 'evt_1')).id)
+    await fanOut(ctx.db, queue, (await createEvent(ctx.db, source.id, 'evt_2')).id)
+
+    const res = await app.inject({ method: 'GET', url: '/api/stats', headers: auth })
+
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.totals).toMatchObject({ received: 2 })
+    expect(
+      body.sources.map((s: { slug: string; received: number }) => [s.slug, s.received]),
+    ).toEqual([
+      ['billing', 2],
+      ['quiet', 0],
+    ])
+    expect(body.destinations[0]).toMatchObject({ name: 'crm', source: 'billing' })
+    expect(body.destinations[0].hours).toHaveLength(24)
+    expect(body.destinations[0]).not.toHaveProperty('secret')
+  })
+
+  it('needs the token', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/stats' })).statusCode).toBe(401)
+  })
+})

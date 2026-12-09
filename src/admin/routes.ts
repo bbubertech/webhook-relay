@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Db } from '../db/index.js'
 import { deliveries, deliveryStatuses, destinations, events, sources } from '../db/schema.js'
 import type { DeliveryQueue } from '../delivery/queue.js'
+import { loadStatus } from '../status/queries.js'
 import { requireToken } from './auth.js'
 import { destinationUrlProblem } from './urls.js'
 
@@ -59,6 +60,34 @@ export const adminRoutes: FastifyPluginAsync<AdminOptions> = async (
   const urlField = z.string().superRefine((value, ctx) => {
     const problem = destinationUrlProblem(value, allowHttpDestinations)
     if (problem) ctx.addIssue({ code: 'custom', message: `URL ${problem}` })
+  })
+
+  // The same numbers as the status page, as JSON, for dashboards such as relay-console.
+  app.get('/stats', async () => {
+    const now = new Date()
+    const status = await loadStatus(db, now)
+    const since = new Date(now.getTime() - 24 * 3_600_000)
+    const perSource = await db
+      .select({
+        id: sources.id,
+        slug: sources.slug,
+        name: sources.name,
+        received: sql<number>`count(${events.id})::int`,
+      })
+      .from(sources)
+      .leftJoin(
+        events,
+        and(eq(events.sourceId, sources.id), sql`${events.receivedAt} >= ${since.toISOString()}`),
+      )
+      .groupBy(sources.id)
+      .orderBy(sources.slug)
+    return {
+      generatedAt: now.toISOString(),
+      totals: status.totals,
+      sources: perSource,
+      destinations: status.destinations,
+      failures: status.failures,
+    }
   })
 
   // Sources

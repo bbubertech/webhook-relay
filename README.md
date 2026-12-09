@@ -116,6 +116,7 @@ Everything under `/api` needs `Authorization: Bearer $ADMIN_TOKEN`.
 | PATCH, DELETE | `/api/destinations/:id`          | Pause with `{"active": false}`            |
 | GET           | `/api/events`                    | Newest first, `?before=` cursor, `?type=` |
 | GET           | `/api/events/:id`                | With its deliveries                       |
+| GET           | `/api/stats`                     | Last 24 hours per source and destination  |
 | GET           | `/api/deliveries`                | `?status=dead` for the ones that gave up  |
 | POST          | `/api/deliveries/:id/retry`      | Starts over with a fresh attempt budget   |
 
